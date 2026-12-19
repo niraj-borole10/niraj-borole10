@@ -1,9 +1,6 @@
-name: Streak & 3D Profile Update
+name: Streak & 3D Profile Update on Push
 
 on:
-  schedule:
-    # Daily check at 23:55 IST (18:25 UTC); updates only if new commits are found
-    - cron: "25 18 * * *"
   push:
     branches:
       - main
@@ -25,114 +22,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check for New Commits
-        id: check_commits
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          USERNAME: ${{ github.repository_owner }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          python3 - <<'EOF'
-          import datetime
-          import json
-          import os
-          import re
-          import subprocess
-          import urllib.request
-
-          def write_output(val: str) -> None:
-              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-                  f.write(f"should_update={val}\n")
-
-          if os.environ.get("EVENT_NAME") != "schedule":
-              write_output("true")
-              raise SystemExit(0)
-
-          login = os.environ["USERNAME"]
-          token = os.environ["GITHUB_TOKEN"]
-          headers = {
-              "Authorization": f"Bearer {token}",
-              "User-Agent": "profile-update-check",
-              "Accept": "application/vnd.github+json",
-          }
-
-          last_svg_date = "1970-01-01"
-          svg_path = "profile-3d-contrib/profile-night-rainbow.svg"
-          if os.path.exists(svg_path):
-              with open(svg_path, "r", encoding="utf-8") as f:
-                  m = re.search(r"(\d{4}-\d{2}-\d{2})\s*/\s*(\d{4}-\d{2}-\d{2})", f.read())
-                  if m:
-                      last_svg_date = m.group(2)
-
-          last_commit_iso = subprocess.check_output(
-              ["git", "log", "-1", "--format=%cI"], text=True
-          ).strip()
-          last_commit_dt = datetime.datetime.fromisoformat(
-              last_commit_iso.replace("Z", "+00:00")
-          ).astimezone(datetime.timezone.utc)
-
-          query = """
-          query($login: String!) {
-            user(login: $login) {
-              contributionsCollection {
-                contributionCalendar {
-                  weeks {
-                    contributionDays {
-                      date
-                      contributionCount
-                    }
-                  }
-                }
-              }
-            }
-          }
-          """
-          req = urllib.request.Request(
-              "https://api.github.com/graphql",
-              data=json.dumps({"query": query, "variables": {"login": login}}).encode("utf-8"),
-              headers={**headers, "Content-Type": "application/json"},
-              method="POST",
-          )
-          with urllib.request.urlopen(req, timeout=20) as resp:
-              data = json.loads(resp.read().decode("utf-8"))
-
-          if "errors" in data or not data.get("data"):
-              raise RuntimeError(f"GraphQL query failed: {data}")
-
-          weeks = data["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
-          for week in weeks:
-              for day in week["contributionDays"]:
-                  if day["date"] > last_svg_date and day["contributionCount"] > 0:
-                      print(f"Found new contributions on {day['date']}: {day['contributionCount']}")
-                      write_output("true")
-                      raise SystemExit(0)
-
-          events_req = urllib.request.Request(
-              f"https://api.github.com/users/{login}/events/public?per_page=30",
-              headers=headers,
-          )
-          with urllib.request.urlopen(events_req, timeout=20) as resp:
-              events = json.loads(resp.read().decode("utf-8"))
-
-          for ev in events:
-              if ev.get("type") not in {"PushEvent", "PullRequestEvent"}:
-                  continue
-              if ev.get("repo", {}).get("name") == f"{login}/{login}":
-                  continue
-              ev_dt = datetime.datetime.fromisoformat(
-                  ev["created_at"].replace("Z", "+00:00")
-              ).astimezone(datetime.timezone.utc)
-              if ev_dt > last_commit_dt:
-                  print(f"Found recent activity {ev.get('type')} in {ev.get('repo', {}).get('name')} at {ev['created_at']}")
-                  write_output("true")
-                  raise SystemExit(0)
-
-          print(f"No new commits found since {last_svg_date} / {last_commit_iso}; skipping update.")
-          write_output("false")
-          EOF
-
       - name: Generate Streak Stats SVG
-        if: steps.check_commits.outputs.should_update == 'true'
         uses: DenverCoder1/github-readme-streak-stats@main
         with:
           options: "user=niraj-borole10&theme=tokyonight&background=0D1117&hide_border=true&stroke=00BFFF&ring=00BFFF&fire=00BFFF&currStreakNum=00BFFF&sideNums=C9D1D9&sideLabels=8B949E&dates=8B949E&timezone=Asia%2FKolkata"
@@ -140,14 +30,12 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate 3D Contribution Graph
-        if: steps.check_commits.outputs.should_update == 'true'
         uses: yoshi389111/github-profile-3d-contrib@latest
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           USERNAME: ${{ github.repository_owner }}
 
       - name: Commit & Push Changes
-        if: steps.check_commits.outputs.should_update == 'true'
         run: |
           git config user.name "niraj-borole10"
           git config user.email "nirajborole0@gmail.com"
