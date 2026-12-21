@@ -2,8 +2,8 @@ name: Streak & 3D Profile Auto Update
 
 on:
   schedule:
-    # Runs every 6 hours at 00:00, 06:00, 12:00, 18:00 IST (18:30, 00:30, 06:30, 12:30 UTC)
-    - cron: "30 0,6,12,18 * * *"
+    # Runs once daily at 00:00 IST (18:30 UTC)
+    - cron: "30 18 * * *"
   push:
     branches:
       - main
@@ -36,13 +36,24 @@ jobs:
           path: streak.svg
           token: ${{ secrets.STREAK_STATS_TOKEN || secrets.GITHUB_TOKEN }}
 
+      - name: Check if Streak Changed
+        id: check_streak
+        run: |
+          if ! git diff --quiet streak.svg || [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "should_update=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_update=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Generate 3D Contribution Graph
+        if: steps.check_streak.outputs.should_update == 'true'
         uses: yoshi389111/github-profile-3d-contrib@latest
         env:
           GITHUB_TOKEN: ${{ secrets.STREAK_STATS_TOKEN || secrets.GITHUB_TOKEN }}
           USERNAME: ${{ github.repository_owner }}
 
       - name: Commit & Push Changes
+        if: steps.check_streak.outputs.should_update == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
