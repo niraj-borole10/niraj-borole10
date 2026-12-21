@@ -1,6 +1,9 @@
-name: Streak & 3D Profile Update on Push
+name: Streak & 3D Profile Auto Update
 
 on:
+  schedule:
+    # Runs every 6 hours, including 00:05 IST (18:35 UTC) so broken streaks reset to 0 promptly
+    - cron: "35 0,6,12,18 * * *"
   push:
     branches:
       - main
@@ -12,6 +15,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: profile-stats-update
+  cancel-in-progress: false
 
 jobs:
   auto-update:
@@ -27,19 +34,19 @@ jobs:
         with:
           options: "user=niraj-borole10&theme=tokyonight&background=0D1117&hide_border=true&stroke=00BFFF&ring=00BFFF&fire=00BFFF&currStreakNum=00BFFF&sideNums=C9D1D9&sideLabels=8B949E&dates=8B949E&timezone=Asia%2FKolkata"
           path: streak.svg
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.STREAK_STATS_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Generate 3D Contribution Graph
         uses: yoshi389111/github-profile-3d-contrib@latest
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.STREAK_STATS_TOKEN || secrets.GITHUB_TOKEN }}
           USERNAME: ${{ github.repository_owner }}
 
       - name: Commit & Push Changes
         run: |
-          git config user.name "niraj-borole10"
-          git config user.email "nirajborole0@gmail.com"
-          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add streak.svg profile-3d-contrib/
           if ! git diff --staged --quiet; then
             git commit -m "chore: update streak & 3D graph [skip ci]"
             git push origin main
